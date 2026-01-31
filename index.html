@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bill-e | Smart AI POS</title>
+    
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛍️</text></svg>">
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+    <style>
+        :root {
+            --primary: #10b981;
+            --primary-dark: #059669;
+            --danger: #ef4444;
+            --dark: #1f2937;
+            --gray-light: #f3f4f6;
+            --text-main: #111827;
+        }
+
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background-color: #f8fafc; 
+            color: var(--text-main);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .app-wrapper {
+            display: flex;
+            width: 95%;
+            max-width: 1200px;
+            height: 700px;
+            background: white;
+            border-radius: 24px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+
+        /* Left: Inventory */
+        .inventory-sidebar {
+            width: 240px;
+            background: var(--gray-light);
+            padding: 30px 20px;
+            border-right: 1px solid #e5e7eb;
+        }
+
+        .inventory-sidebar h4 { margin-bottom: 20px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; font-size: 12px; color: #6b7280; }
+        .inv-item { display: flex; justify-content: space-between; padding: 10px; background: white; border-radius: 10px; margin-bottom: 8px; font-size: 14px; font-weight: 600; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+
+        /* Middle: Camera */
+        .camera-section {
+            flex: 2;
+            background: #000;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #webcam-container canvas { width: 100% !important; height: 100% !important; object-fit: cover; }
+        
+        .scan-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(4px);
+            padding: 10px 20px;
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.1);
+            color: var(--primary);
+            font-weight: 600;
+        }
+
+        /* Right: Checkout */
+        .checkout-section {
+            flex: 1.2;
+            padding: 40px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .brand h2 { margin: 0; font-weight: 800; font-size: 28px; letter-spacing: -1px; }
+        .brand span { color: var(--primary); }
+        .brand p { margin: 0; font-size: 12px; color: #9ca3af; font-weight: 600; }
+
+        #cart-list { margin-top: 30px; flex-grow: 1; overflow-y: auto; }
+        .cart-row { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #f1f5f9; animation: slideIn 0.3s ease; }
+        
+        @keyframes slideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .total-container {
+            margin-top: 20px;
+            padding: 20px;
+            background: var(--dark);
+            border-radius: 16px;
+            color: white;
+        }
+        .total-container div { display: flex; justify-content: space-between; align-items: center; }
+        .total-label { font-size: 14px; opacity: 0.8; }
+        .total-amount { font-size: 32px; font-weight: 800; }
+
+        .actions { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; margin-top: 20px; }
+        button { border: none; padding: 16px; border-radius: 12px; font-weight: 700; cursor: pointer; transition: all 0.2s; }
+        .undo-btn { background: #fee2e2; color: var(--danger); }
+        .undo-btn:hover { background: #fecaca; }
+        .print-btn { background: var(--primary); color: white; }
+        .print-btn:hover { background: var(--primary-dark); transform: translateY(-2px); }
+
+        @media print {
+            .inventory-sidebar, .camera-section, .actions, .scan-overlay { display: none !important; }
+            .app-wrapper { box-shadow: none; width: 100%; height: auto; }
+            .checkout-section { width: 100%; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-wrapper">
+    <aside class="inventory-sidebar">
+        <h4>In Stock</h4>
+        <div id="inventory-list">
+            </div>
+        <p style="font-size: 11px; color: #9ca3af; margin-top: 40px;">* Apple currently disabled</p>
+    </aside>
+
+    <main class="camera-section" id="camera-box">
+        <div class="scan-overlay" id="status-text">Waking up AI...</div>
+        <div id="webcam-container"></div>
+    </main>
+
+    <section class="checkout-section">
+        <div class="brand">
+            <h2>Bill-<span>e</span></h2>
+            <p>BY AARNAV KEJRIWAL</p>
+        </div>
+
+        <div id="cart-list">
+            </div>
+
+        <div class="total-container">
+            <div>
+                <span class="total-label">Grand Total</span>
+                <span class="total-amount">₹<span id="total-val">0.00</span></span>
+            </div>
+        </div>
+
+        <div class="actions">
+            <button class="undo-btn" onclick="removeLastItem()">Undo</button>
+            <button class="print-btn" onclick="window.print()">Checkout</button>
+        </div>
+    </section>
+</div>
+
+<script>
+    // 1. SETTINGS
+    const URL = "https://teachablemachine.withgoogle.com/models/XcCxXBSVr/"; 
+    const prices = { "Banana": 15, "Orange": 25 }; 
+    
+    let model, webcam, maxPredictions;
+    let lastAdded = "";
+    let lastTime = 0;
+    const COOLDOWN = 3000;
+    let cart = [];
+
+    // 2. INITIALIZE
+    async function init() {
+        // Display Inventory in Sidebar
+        const invList = document.getElementById('inventory-list');
+        for (const [item, price] of Object.entries(prices)) {
+            invList.innerHTML += `<div class="inv-item"><span>${item}</span><span>₹${price}</span></div>`;
+        }
+
+        try {
+            model = await tmImage.load(URL + "model.json", URL + "metadata.json");
+            maxPredictions = model.getTotalClasses();
+
+            webcam = new tmImage.Webcam(640, 480, true);
+            await webcam.setup();
+            await webcam.play();
+            
+            document.getElementById("webcam-container").appendChild(webcam.canvas);
+            document.getElementById("status-text").innerText = "Scanner Active";
+            window.requestAnimationFrame(loop);
+        } catch (e) {
+            document.getElementById("status-text").innerText = "Error: Check Console";
+            console.error(e);
+        }
+    }
+
+    async function loop() {
+        webcam.update();
+        await predict();
+        window.requestAnimationFrame(loop);
+    }
+
+    // 3. AI LOGIC
+    async function predict() {
+        const prediction = await model.predict(webcam.canvas);
+        let best = { name: "", score: 0 };
+
+        for (let i = 0; i < maxPredictions; i++) {
+            if (prediction[i].probability > best.score) {
+                best = { name: prediction[i].className, score: prediction[i].probability };
+            }
+        }
+
+        const status = document.getElementById("status-text");
+
+        if (best.score > 0.97 && prices[best.name]) {
+            status.innerText = `Adding ${best.name}...`;
+            status.style.color = "var(--primary)";
+
+            const now = Date.now();
+            if (best.name !== lastAdded || (now - lastTime) > COOLDOWN) {
+                addItem(best.name);
+                lastAdded = best.name;
+                lastTime = now;
+            }
+        } else {
+            status.innerText = "Scanning Inventory...";
+            status.style.color = "white";
+        }
+    }
+
+    // 4. CART LOGIC
+    function addItem(name) {
+        cart.push({ name, price: prices[name] });
+        render();
+        
+        // Green Flash
+        const box = document.getElementById("camera-box");
+        box.style.boxShadow = "inset 0 0 80px rgba(16, 185, 129, 0.4)";
+        setTimeout(() => box.style.boxShadow = "none", 400);
+    }
+
+    function removeLastItem() {
+        cart.pop();
+        render();
+        lastTime = 0;
+    }
+
+    function render() {
+        const list = document.getElementById("cart-list");
+        list.innerHTML = "";
+        let total = 0;
+        
+        cart.forEach(item => {
+            total += item.price;
+            list.innerHTML += `
+                <div class="cart-row">
+                    <span style="font-weight:600">${item.name}</span>
+                    <span style="color:#6b7280">₹${item.price.toFixed(2)}</span>
+                </div>`;
+        });
+        
+        document.getElementById("total-val").innerText = total.toFixed(2);
+    }
+
+    init();
+</script>
+</body>
+</html>
